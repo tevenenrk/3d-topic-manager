@@ -148,6 +148,7 @@ export class FilesView extends View {
         obj.quaternion.copy(q).multiply(this.rot.q);
       },
       onDragEnd: () => (this.rot = null),
+      onZoom: (d) => obj.scale.setScalar(THREE.MathUtils.clamp(obj.scale.x * (1 + d), 0.3, 4)),
     };
   }
 

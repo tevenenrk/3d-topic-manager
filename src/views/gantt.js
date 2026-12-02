@@ -1,4 +1,4 @@
-// Harmonogram Gantta jako stół – widok z góry. Belki to bryły 3D, które łapiesz promieniem i przesuwasz.
+// Harmonogram Gantta jako tablica 3D (domyślnie pochylona 45° do użytkownika, można ją odblokować i ustawić dowolnie). Belki to bryły 3D, które łapiesz promieniem i przesuwasz.
 //  * przeciągnięcie belki = zmiana terminu (skok co 1 dzień + wibracja kontrolera),
 //  * przeciągnięcie jasnej końcówki = zmiana czasu trwania,
 //  * zależności koniec→początek pilnowane automatycznie (następniki są popychane),
@@ -6,7 +6,10 @@
 import * as THREE from 'three';
 import { View } from './base.js';
 import { Panel, card, text, theme, STATUS, roundRect } from '../core/panel.js';
-import { moveTask, resizeTask, compact, criticalSet, slackMap, projectEnd, endOf, dayToDate, dateToDay, fmtDate, fmtDateLong, isoWeek, byId } from '../core/schedule.js';
+import { moveTask, resizeTask, compact, criticalSet, slackMap, projectEnd, endOf, dayToDate, dateToDay, fmtDate, fmtDateLong, isoWeek, byId, topoOrder, enforce } from '../core/schedule.js';
+import { animateTo } from '../core/tween.js';
+
+const cloneTasks = (arr) => arr.map((t) => ({ ...t, deps: [...t.deps], people: [...t.people] }));
 import { PEOPLE } from '../data/demo.js';
 
 const TW = 1.7; // szerokość stołu (m)
@@ -22,30 +25,36 @@ const FOOTER_D = 0.075;
 export class GanttView extends View {
   constructor(app) {
     super(app);
-    this.desktopFocus = { pos: new THREE.Vector3(0, 1.9, 0.15), target: new THREE.Vector3(0, 0.82, -0.8) };
+    this.desktopFocus = { pos: new THREE.Vector3(0, 1.62, 0.55), target: new THREE.Vector3(0, 1.15, -0.95) };
     this.snapshots = new Map();
   }
 
   build(p) {
-    if (!this.snapshots.has(p.id)) this.snapshots.set(p.id, p.tasks.map((t) => ({ ...t, deps: [...t.deps] })));
+    if (!this.snapshots.has(p.id)) this.snapshots.set(p.id, cloneTasks(p.tasks));
     this.tasks = p.tasks;
     this.hoverId = null;
-    this.message = '';
+    this.message = this.message ?? '';
     this.drag = null;
+    this.linkFrom = null;
+    if (this.poseFor !== p.id) {
+      this.pose = null;
+      this.locked = true;
+      this.linkMode = false;
+    }
 
+    // tablica: grupa obracana w przestrzeni; zawartość leży w jej płaszczyźnie XZ (normalna = +Y)
     this.table = new THREE.Group();
-    this.table.position.set(0, 0.82, -0.8);
+    if (this.pose) {
+      this.table.position.copy(this.pose.position);
+      this.table.quaternion.copy(this.pose.quaternion);
+      this.table.scale.copy(this.pose.scale);
+    } else this.resetPose(true);
     this.root.add(this.table);
 
-    const wood = new THREE.MeshStandardMaterial({ color: 0x232a38, metalness: 0.3, roughness: 0.6 });
-    const top = new THREE.Mesh(new THREE.BoxGeometry(TW + 0.06, 0.035, TD + 0.06), wood);
-    top.position.y = -0.0185;
-    this.table.add(top);
-    for (const x of [-TW / 2 + 0.03, TW / 2 - 0.03]) for (const z of [-TD / 2 + 0.03, TD / 2 - 0.03]) {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.8, 0.04), wood);
-      leg.position.set(x, -0.42, z);
-      this.table.add(leg);
-    }
+    this.frameMat = new THREE.MeshStandardMaterial({ color: 0x232a38, metalness: 0.3, roughness: 0.6, emissive: 0x000000 });
+    const back = new THREE.Mesh(new THREE.BoxGeometry(TW + 0.08, 0.03, TD + 0.3), this.frameMat);
+    back.position.set(0, -0.016, 0.02);
+    this.table.add(back);
 
     this.board = new Panel(TW, TD, { ppm: 1200 });
     this.board.rotation.x = -Math.PI / 2;
@@ -55,9 +64,32 @@ export class GanttView extends View {
     this.table.add(this.board);
     this.kx = this.board.W / TW;
     this.kz = this.board.H / TD;
+    // tablica jako całość: w trybie odblokowanym GRIP = chwyć, spust = obracaj, joystick = skala
+    this.interactive(this.board, {
+      enabled: !this.locked,
+      onGrab: (e) => {
+        this.grabbedBy = e.pointer;
+        e.pointer.grip.attach(this.table);
+      },
+      onRelease: () => {
+        this.grabbedBy = null;
+        this.root.attach(this.table);
+      },
+      onDragStart: (e) => (this.rot = { dir: e.ray.direction.clone(), q: this.table.quaternion.clone() }),
+      onDrag: (e) => {
+        if (!this.rot) return;
+        const d0 = this.rot.dir, d1 = e.ray.direction;
+        const yaw = Math.atan2(d1.x, -d1.z) - Math.atan2(d0.x, -d0.z);
+        const pitch = Math.asin(d1.y) - Math.asin(d0.y);
+        const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(-pitch * 3, yaw * 3, 0, 'YXZ'));
+        this.table.quaternion.copy(q).multiply(this.rot.q);
+      },
+      onDragEnd: () => (this.rot = null),
+      onZoom: (d) => this.table.scale.setScalar(THREE.MathUtils.clamp(this.table.scale.x * (1 + d), 0.4, 2.5)),
+    });
 
     const n = this.tasks.length;
-    this.rowH = Math.min(0.075, (TD - HEADER_D - FOOTER_D - 0.01) / n);
+    this.rowH = Math.min(0.075, (TD - HEADER_D - FOOTER_D - 0.01) / Math.max(1, n));
     this.days = Math.max(35, Math.ceil((projectEnd(this.tasks) + 12) / 7) * 7);
     this.dayW = (TL1 - TL0) / this.days;
 
@@ -83,12 +115,15 @@ export class GanttView extends View {
       this.bars.set(t.id, entry);
 
       this.interactive(bar, {
+        enabled: this.locked,
         onHover: (h) => this.setHover(t.id, h),
         onDragStart: (e) => this.startDrag(entry, 'move', e),
         onDrag: (e) => this.doDrag(e),
         onDragEnd: () => this.endDrag(),
+        onClick: () => this.clickTask(t),
       });
       this.interactive(handle, {
+        enabled: this.locked,
         onHover: (h) => {
           handle.material.emissive.setHex(h ? 0x88ccff : 0x335577);
           this.setHover(t.id, h);
@@ -99,24 +134,133 @@ export class GanttView extends View {
       });
     });
 
-    // przyciski przy stole
-    const bCompact = this.button({ label: 'Kompaktuj (ASAP)', iconName: 'gantt', w: 0.3, h: 0.07, onClick: () => this.doCompact() });
-    const bReset = this.button({ label: 'Przywróć', iconName: 'reset', w: 0.2, h: 0.07, onClick: () => this.doReset() });
-    bCompact.position.set(0.48, 0.86, -0.27);
-    bReset.position.set(0.76, 0.86, -0.27);
-    for (const b of [bCompact, bReset]) b.rotation.x = -1.0;
-    this.root.add(bCompact, bReset);
-
-    // podpowiedź na "ścianie" za stołem
-    const hint = new Panel(1.5, 0.1, { ppm: 1100 });
-    hint.position.set(0, 1.0, -1.42);
-    hint.draw((ctx, W, H) => {
-      card(ctx, 3, 3, W - 6, H - 6, { r: H * 0.3 });
-      text(ctx, 'Złap belkę i przesuń · jasna końcówka = czas trwania · następniki przesuną się same', W / 2, H / 2 + 2, { size: H * 0.3, align: 'center', color: theme.muted, maxWidth: W - 40 });
+    // pasek narzędzi – leży w płaszczyźnie tablicy, przy dolnej krawędzi (obraca się razem z nią)
+    const tools = [
+      ['add', { label: 'Dodaj zadanie', iconName: 'plus', w: 0.26, onClick: () => this.addTask() }],
+      ['link', { label: 'Połącz', iconName: 'link', w: 0.18, onClick: () => this.toggleLink() }],
+      ['compact', { label: 'Kompaktuj', iconName: 'gantt', w: 0.21, onClick: () => this.doCompact() }],
+      ['reset', { label: 'Przywróć plan', iconName: 'reset', w: 0.25, onClick: () => this.doReset() }],
+      ['pose', { label: 'Ustaw 45°', iconName: 'reset', w: 0.19, onClick: () => this.resetPose() }],
+      ['lock', { label: this.locked ? 'Odblokuj tablicę' : 'Zatwierdź', iconName: this.locked ? 'unlock' : 'lock', w: 0.29, onClick: () => this.toggleLock() }],
+    ];
+    this.tools = {};
+    const gap = 0.015;
+    const total = tools.reduce((a, [, o]) => a + o.w, 0) + gap * (tools.length - 1);
+    let x = -total / 2;
+    tools.forEach(([k, o]) => {
+      const b = this.button({ ...o, h: 0.07 });
+      b.rotation.x = -Math.PI / 2;
+      b.position.set(x + o.w / 2, 0.003, TD / 2 + 0.065);
+      x += o.w + gap;
+      this.table.add(b);
+      this.tools[k] = b;
     });
-    this.root.add(hint);
+    this.tools.link.setActive(this.linkMode);
+    this.tools.lock.setActive(!this.locked);
+    this.applyLock();
 
     this.refresh();
+  }
+
+  // ---- tryby ----
+  resetPose(instant = false) {
+    const pos = new THREE.Vector3(0, 1.18, -0.92);
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 4, 0, 0));
+    if (instant || !this.table) {
+      this.table?.position.copy(pos);
+      this.table?.quaternion.copy(q);
+      this.table?.scale.setScalar(1);
+      return;
+    }
+    if (this.grabbedBy) return;
+    animateTo(this.table, { position: pos, quaternion: q, scale: 1, duration: 0.6 });
+  }
+
+  toggleLock() {
+    this.locked = !this.locked;
+    this.tools.lock.userData.state.label = this.locked ? 'Odblokuj tablicę' : 'Zatwierdź';
+    this.tools.lock.userData.state.iconName = this.locked ? 'unlock' : 'lock';
+    this.tools.lock.setActive(!this.locked);
+    this.applyLock();
+    this.app.toast.show(this.locked ? 'Tablica zablokowana – możesz edytować zadania' : 'Tablica odblokowana: GRIP = chwyć i ustaw, spust = obracaj, joystick = skala', { seconds: 3.5 });
+    this.drawBoard();
+  }
+
+  applyLock() {
+    this.board.userData.interact.enabled = !this.locked;
+    this.bars.forEach((e) => {
+      e.bar.userData.interact.enabled = this.locked;
+      e.handle.userData.interact.enabled = this.locked;
+    });
+    this.frameMat.emissive.setHex(this.locked ? 0x000000 : 0x1d4f8a);
+  }
+
+  toggleLink() {
+    this.linkMode = !this.linkMode;
+    this.linkFrom = null;
+    this.tools.link.setActive(this.linkMode);
+    this.message = this.linkMode ? '🔗 Kliknij zadanie POPRZEDZAJĄCE, potem NASTĘPNE' : '';
+    this.drawBoard();
+  }
+
+  clickTask(t) {
+    if (!this.linkMode) {
+      this.app.taskDialog.open(this.project, t, { onChange: () => this.refresh(), onDelete: () => this.rebuild() });
+      return;
+    }
+    if (!this.linkFrom) {
+      this.linkFrom = t.id;
+      this.message = `🔗 „${t.name}” → kliknij zadanie następne`;
+    } else if (this.linkFrom === t.id) {
+      this.linkFrom = null;
+      this.message = '🔗 Kliknij zadanie POPRZEDZAJĄCE, potem NASTĘPNE';
+    } else {
+      const from = this.tasks.find((x) => x.id === this.linkFrom);
+      if (t.deps.includes(from.id)) {
+        t.deps = t.deps.filter((d) => d !== from.id);
+        this.message = `Usunięto zależność ${from.name} → ${t.name}`;
+      } else {
+        t.deps.push(from.id);
+        try {
+          topoOrder(this.tasks);
+          enforce(this.tasks);
+          this.message = `✔ Połączono: ${from.name} → ${t.name}`;
+        } catch {
+          t.deps.pop();
+          this.message = '⛔ To połączenie utworzyłoby pętlę';
+        }
+      }
+      this.linkFrom = null;
+    }
+    this.bars.forEach((e, k) => e.bar.material.emissive.setHex(k === this.linkFrom ? 0x2266aa : 0x000000));
+    this.refresh();
+  }
+
+  addTask() {
+    const today = Math.max(0, dateToDay(this.project.startDate, new Date()));
+    const t = { id: 'n' + Date.now().toString(36), name: 'Nowe zadanie', start: today, duration: 3, status: 'todo', deps: [], people: [], priority: 'normal', progress: 0 };
+    this.tasks.push(t);
+    this.message = 'Dodano zadanie – uzupełnij szczegóły';
+    this.rebuild();
+    this.app.taskDialog.open(this.project, t, { onChange: () => this.refresh(), onDelete: () => this.rebuild() });
+  }
+
+  /** przebudowa zawartości z zachowaniem położenia tablicy */
+  rebuild() {
+    if (!this.isOpen) return;
+    this.pose = { position: this.table.position.clone(), quaternion: this.table.quaternion.clone(), scale: this.table.scale.clone() };
+    this.poseFor = this.project.id;
+    this.clear();
+    this.build(this.project);
+  }
+
+  onClose() {
+    if (this.grabbedBy) {
+      this.root.attach(this.table);
+      this.grabbedBy = null;
+    }
+    this.pose = { position: this.table.position.clone(), quaternion: this.table.quaternion.clone(), scale: this.table.scale.clone() };
+    this.poseFor = this.project.id;
   }
 
   // ---- geometria ----
@@ -191,24 +335,21 @@ export class GanttView extends View {
   }
 
   doReset() {
-    const snap = this.snapshots.get(this.project.id);
-    const m = byId(snap);
-    this.tasks.forEach((t) => {
-      t.start = m.get(t.id).start;
-      t.duration = m.get(t.id).duration;
-    });
+    const snap = cloneTasks(this.snapshots.get(this.project.id));
+    this.tasks.splice(0, this.tasks.length, ...snap);
     this.message = 'Przywrócono plan początkowy';
-    this.refresh();
+    this.rebuild();
   }
 
   setHover(id, h) {
     if (h) this.hoverId = id;
     else if (this.hoverId === id && !this.drag) this.hoverId = null;
-    this.bars.forEach((e, k) => e.bar.material.emissive.setHex(k === this.hoverId ? 0x333333 : 0x000000));
+    this.bars.forEach((e, k) => e.bar.material.emissive.setHex(k === this.linkFrom ? 0x2266aa : k === this.hoverId ? 0x333333 : 0x000000));
     this.drawBoard();
   }
 
   refresh() {
+    if (projectEnd(this.tasks) > this.days - 3 || this.tasks.length !== this.bars.size) return this.rebuild();
     this.critical = criticalSet(this.tasks);
     this.slack = slackMap(this.tasks);
     this.bars?.forEach((e) => (e.crit.visible = this.critical.has(e.t.id)));
@@ -277,9 +418,10 @@ export class GanttView extends View {
         ctx.arc(32, cy, 9, 0, Math.PI * 2);
         ctx.fillStyle = STATUS[t.status].color;
         ctx.fill();
-        text(ctx, t.name, 52, cy + 1, { size: Math.min(28, rh * 0.42), weight: 600, maxWidth: this.px(TL0) - 130 });
-        const who = PEOPLE[t.who];
-        text(ctx, t.who, this.px(TL0) - 20, cy + 1, { size: 20, weight: 700, color: who?.color ?? theme.muted, align: 'right' });
+        text(ctx, t.name, 52, cy + 1, { size: Math.min(28, rh * 0.42), weight: 600, maxWidth: this.px(TL0) - 80 - Math.min(3, t.people.length) * 40 });
+        t.people.slice(0, 3).forEach((code, k) => {
+          text(ctx, code, this.px(TL0) - 20 - k * 40, cy + 1, { size: 20, weight: 700, color: PEOPLE[code]?.color ?? theme.muted, align: 'right' });
+        });
 
       });
 
@@ -347,7 +489,7 @@ export class GanttView extends View {
         lx += 60 + ctx.measureText(l).width + 20;
       });
       const ht = tasks.find((x) => x.id === this.hoverId);
-      let info = this.message;
+      let info = this.locked ? (this.message || 'Przeciągnij belkę · klik = ustawienia zadania · jasna końcówka = czas trwania') : '🔓 Tablica odblokowana: GRIP – chwyć i ustaw, spust – obracaj, joystick – skala. „Zatwierdź”, aby edytować.';
       if (ht) {
         const s = this.slack.get(ht.id);
         info = `${ht.name}: ${fmtDate(dayToDate(p.startDate, ht.start))} → ${fmtDate(dayToDate(p.startDate, endOf(ht) - 1))} · ${ht.duration} dni · zapas ${Math.max(0, s)} dni` + (this.message && this.drag ? `   ${this.message}` : '');

@@ -33,6 +33,14 @@ export class Interaction {
     dom.addEventListener('pointerdown', (e) => this.onMouseDown(e, dom));
     window.addEventListener('pointerup', (e) => this.onMouseUp(e));
     dom.addEventListener('pointerleave', () => this.mouseNdc.set(10, 10));
+    // Shift + kółko nad obiektem = przybliż/oddal (desktopowy odpowiednik joysticka)
+    dom.addEventListener('wheel', (e) => {
+      const h = this.mouse.hover?.userData.interact;
+      if (!e.shiftKey || !h?.onZoom) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      h.onZoom(e.deltaY > 0 || e.deltaX > 0 ? -0.08 : 0.08, this.mouse);
+    }, { passive: false });
     this.dom = dom;
 
     // ---------- kontrolery XR ----------
@@ -187,7 +195,7 @@ export class Interaction {
       const gp = new THREE.Vector3();
       p.grip.getWorldPosition(gp);
       for (const t of this.targets) {
-        if (!t.userData.interact?.onGrab || !Interaction.visible(t)) continue;
+        if (!t.userData.interact?.onGrab || t.userData.interact.enabled === false || !Interaction.visible(t)) continue;
         const box = new THREE.Box3().setFromObject(t).expandByScalar(0.05);
         if (box.containsPoint(gp)) {
           target = t;
@@ -195,13 +203,26 @@ export class Interaction {
         }
       }
     }
-    if (!target) return;
+    if (!target) {
+      // chwyt "w powietrzu" – np. przewijanie karuzeli projektów
+      const release = this.onEmptySqueeze?.(p);
+      if (release) {
+        p.emptyGrab = release;
+        p.pulse(0.3, 20);
+      }
+      return;
+    }
     p.grabbed = target;
     target.userData.interact.onGrab({ hit, ray: p.ray, pointer: p });
     p.pulse(0.6, 40);
   }
 
   squeezeEnd(p) {
+    if (p.emptyGrab) {
+      const r = p.emptyGrab;
+      p.emptyGrab = null;
+      r();
+    }
     if (!p.grabbed) return;
     const t = p.grabbed;
     p.grabbed = null;
@@ -240,7 +261,8 @@ export class Interaction {
   }
 
   // ---------- pętla ----------
-  update() {
+  update(dt = 1 / 72) {
+    this.dt = dt;
     const presenting = this.renderer.xr.isPresenting;
     for (const p of this.pointers) {
       if (p.isMouse) {
@@ -288,6 +310,13 @@ export class Interaction {
   pollButtons(p) {
     const gp = p.inputSource?.gamepad;
     if (!gp) return;
+    // joystick: przy trzymanym obiekcie przód/tył = przybliż/oddal; w innym wypadku – zdarzenie dla aplikacji
+    const ax = gp.axes[2] ?? 0;
+    const ay = gp.axes[3] ?? 0;
+    const zoomH = p.grabbed?.userData.interact?.onZoom;
+    if (zoomH) {
+      if (Math.abs(ay) > 0.15) zoomH(-ay * this.dt * 1.4, p);
+    } else if (Math.abs(ax) > 0.2 || Math.abs(ay) > 0.2) this.onThumbstick?.(p, ax, ay, this.dt);
     // xr-standard: 4 = A/X, 5 = B/Y  -> B/Y = "wstecz"
     const b = gp.buttons[5]?.pressed ?? false;
     if (b && !p.lastButtons[5]) this.onBack?.();

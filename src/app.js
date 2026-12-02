@@ -9,6 +9,9 @@ import { FilesView } from './views/files.js';
 import { AnimView } from './views/anim.js';
 import { DocsView } from './views/docs.js';
 import { AgentView } from './views/agent.js';
+import { BudgetView } from './views/budget.js';
+import { Keyboard } from './ui/keyboard.js';
+import { TaskDialog } from './ui/taskDialog.js';
 import { TOPICS } from './data/demo.js';
 
 const DEFAULT_FOCUS = { pos: new THREE.Vector3(0, 1.6, 0.9), target: new THREE.Vector3(0, 1.3, -1.4) };
@@ -27,16 +30,21 @@ export class App {
       files: new FilesView(this),
       gantt: new GanttView(this),
       tasks: new TasksView(this),
+      budget: new BudgetView(this),
       anim: new AnimView(this),
       docs: new DocsView(this),
       agent: new AgentView(this),
     };
     this.header = new Header(this);
     this.toast = new Toast(this);
+    this.keyboard = new Keyboard(this);
+    this.taskDialog = new TaskDialog(this);
 
     interaction.onBack = () => this.back();
     window.addEventListener('keydown', (e) => {
+      if (this.keyboard.isOpen) return;
       if (e.key === 'Escape' || e.key === 'Backspace') this.back();
+      if (this.state === 'hub' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) this.hub.scrollBy(e.key === 'ArrowLeft' ? -1 : 1);
     });
     this.hub.showHub();
   }
@@ -50,6 +58,7 @@ export class App {
 
   openTopic(key) {
     if (!this.project) return;
+    this.taskDialog.close();
     if (this.topic) this.views[this.topic].close();
     const fromProject = this.state === 'project';
     this.topic = key;
@@ -62,6 +71,8 @@ export class App {
   }
 
   back() {
+    if (this.keyboard.isOpen) return this.keyboard.cancel();
+    if (this.taskDialog.isOpen) return this.taskDialog.close();
     if (this.state === 'topic') {
       this.views[this.topic].close();
       this.topic = null;
@@ -73,6 +84,7 @@ export class App {
   }
 
   goHub() {
+    this.taskDialog.close();
     if (this.topic) {
       this.views[this.topic].close();
       this.topic = null;
@@ -132,12 +144,12 @@ class Header {
     app.root.add(this.group);
 
     const back = makeButton(app.interaction, { label: 'Wróć', iconName: 'back', w: 0.16, h: 0.075, onClick: () => app.back() });
-    back.position.x = -0.66;
+    back.position.x = -0.72;
     this.crumb = new Panel(0.56, 0.075, { ppm: 1400 });
-    this.crumb.position.x = -0.27;
+    this.crumb.position.x = -0.33;
     this.tabs = TOPICS.map((tp, i) => {
       const b = makeButton(app.interaction, { iconName: tp.icon, w: 0.075, h: 0.075, onClick: () => app.openTopic(tp.key) });
-      b.position.x = 0.1 + i * 0.085;
+      b.position.x = 0.04 + i * 0.085;
       b.userData.key = tp.key;
       return b;
     });

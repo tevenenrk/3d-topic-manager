@@ -57,6 +57,7 @@ export class AnimView extends View {
         this.holder.quaternion.copy(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw * 5)).multiply(this.rot.q);
       },
       onDragEnd: () => (this.rot = null),
+      onZoom: (d) => this.holder.scale.setScalar(THREE.MathUtils.clamp(this.holder.scale.x * (1 + d), 0.3, 4)),
     });
 
     // panel sterowania

@@ -32,6 +32,7 @@ export class DocsView extends View {
         this.grabbedBy = null;
         this.root.attach(this.holder);
       },
+      onZoom: (d) => this.holder.scale.setScalar(THREE.MathUtils.clamp(this.holder.scale.x * (1 + d), 0.3, 4)),
       onClick: (e) => {
         // klik w prawą / lewą połowę = następna / poprzednia strona
         if (e.hit?.uv) this.go(e.hit.uv.x > 0.5 ? 1 : -1);

@@ -4,8 +4,9 @@
 import { View } from './base.js';
 import { Panel, card, text, theme, wrapText, icon, FONT } from '../core/panel.js';
 import { projectEnd, dayToDate, fmtDateLong, criticalSet } from '../core/schedule.js';
+import { budgetSum, fmtPLN } from '../data/demo.js';
 
-const CHIPS = ['Kiedy koniec projektu?', 'Co jest w trakcie?', 'Co jest krytyczne?', 'Pokaż harmonogram', 'Otwórz schemat'];
+const CHIPS = ['Kiedy koniec projektu?', 'Co jest w trakcie?', 'Co jest krytyczne?', 'Jaki jest budżet?', 'Pokaż harmonogram', 'Otwórz schemat'];
 
 export class AgentView extends View {
   constructor(app) {
@@ -120,6 +121,11 @@ export class AgentView extends View {
       const c = criticalSet(p.tasks);
       const l = p.tasks.filter((t) => c.has(t.id) && t.status !== 'done').map((t) => t.name);
       return { say: `Na ścieżce krytycznej (bez zapasu) są: ${l.join(', ')}. Każde opóźnienie przesunie koniec projektu.` };
+    }
+    if (/budżet|budzet|koszt|pieniądz|wydal/.test(s)) {
+      const sum = budgetSum(p);
+      const lim = p.budget.limit;
+      return { say: `Suma pozycji to ${fmtPLN(sum)} przy limicie ${fmtPLN(lim)}. ${sum <= lim ? `Zostaje ${fmtPLN(lim - sum)}.` : `Przekroczenie o ${fmtPLN(sum - lim)}!`}`, action: /pokaż|otwórz/.test(s) ? () => app.openTopic('budget') : null };
     }
     if (/gant|harmonogram/.test(s)) return { say: 'Otwieram harmonogram.', action: () => app.openTopic('gantt') };
     if (/schemat|elektry|dokument/.test(s)) return { say: 'Otwieram schemat elektryczny.', action: () => app.openTopic('docs') };

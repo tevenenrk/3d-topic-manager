@@ -96,7 +96,7 @@ renderer.setAnimationLoop((time) => {
   elapsed += dt;
   updateTweens(dt);
   if (!renderer.xr.isPresenting) controls.update();
-  interaction.update();
+  interaction.update(dt);
   app.update(dt, elapsed);
   renderer.render(scene, camera);
 });

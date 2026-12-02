@@ -275,6 +275,73 @@ export function icon(ctx, name, cx, cy, s, color = theme.text) {
       ctx.arc(0, 8, 18, 0.15 * Math.PI, 0.85 * Math.PI);
       ctx.stroke();
       break;
+    case 'budget':
+      for (let i = 0; i < 3; i++) {
+        ctx.beginPath();
+        ctx.ellipse(-8, 26 - i * 20, 30, 10, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.arc(26, -22, 18, 0, Math.PI * 2);
+      ctx.stroke();
+      break;
+    case 'plus':
+      P([[0, -34], [0, 34]]);
+      P([[-34, 0], [34, 0]]);
+      break;
+    case 'close':
+      P([[-28, -28], [28, 28]]);
+      P([[-28, 28], [28, -28]]);
+      break;
+    case 'link':
+      roundRect(ctx, -44, -16, 46, 32, 16);
+      ctx.stroke();
+      roundRect(ctx, -2, -16, 46, 32, 16);
+      ctx.stroke();
+      break;
+    case 'lock':
+    case 'unlock':
+      roundRect(ctx, -30, -6, 60, 46, 8);
+      ctx.fill();
+      ctx.beginPath();
+      if (name === 'lock') ctx.arc(0, -10, 20, Math.PI, 0);
+      else ctx.arc(-26, -10, 20, Math.PI, -0.2);
+      ctx.stroke();
+      if (name === 'lock') P([[20, -10], [20, -6]]);
+      P([[-20, -10], [-20, -6]]);
+      break;
+    case 'user':
+      ctx.beginPath();
+      ctx.arc(0, -16, 18, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 42, 36, Math.PI * 1.15, Math.PI * 1.85);
+      ctx.stroke();
+      break;
+    case 'cloud':
+      [[-22, 10, 9], [4, -14, 9], [26, 14, 9], [-6, 30, 7], [30, -24, 6], [-34, -18, 6]].forEach(([x, y, r]) => {
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      P([[-22, 10], [4, -14], [26, 14], [-6, 30], [-22, 10]]);
+      break;
+    case 'carousel':
+      roundRect(ctx, -16, -26, 32, 52, 6);
+      ctx.stroke();
+      roundRect(ctx, -44, -18, 20, 36, 5);
+      ctx.stroke();
+      roundRect(ctx, 24, -18, 20, 36, 5);
+      ctx.stroke();
+      break;
+    case 'trash':
+      P([[-30, -26], [30, -26]]);
+      P([[-10, -26], [-10, -36], [10, -36], [10, -26]]);
+      P([[-22, -26], [-18, 38], [18, 38], [22, -26]]);
+      break;
+    case 'edit':
+      P([[-30, 30], [-26, 14], [18, -30], [30, -18], [-14, 26]], true);
+      break;
     default:
       ctx.beginPath();
       ctx.arc(0, 0, 30, 0, Math.PI * 2);
@@ -327,4 +394,91 @@ export function makeButton(interaction, { label = '', iconName, w = 0.22, h = 0.
     onClick: (e) => onClick?.(e),
   });
   return btn;
+}
+
+/**
+ * Panel ze "strefami" – prostokątami (w pikselach kanwy) reagującymi na klik i hover.
+ * Funkcja paint(ctx, W, H, panel) rysuje zawartość i rejestruje strefy przez panel.zone(...).
+ */
+export class ZonePanel extends Panel {
+  constructor(w, h, opts) {
+    super(w, h, opts);
+    this.zones = [];
+    this.hoverId = null;
+    this.paintFn = null;
+  }
+
+  zone(id, x, y, w, h, onClick) {
+    this.zones.push({ id, x, y, w, h, onClick });
+  }
+
+  render(fn) {
+    if (fn) this.paintFn = fn;
+    this.zones = [];
+    this.draw((ctx, W, H) => this.paintFn?.(ctx, W, H, this));
+    return this;
+  }
+
+  zoneAt(uv) {
+    if (!uv) return null;
+    const { x, y } = this.uvToPx(uv);
+    for (let i = this.zones.length - 1; i >= 0; i--) {
+      const z = this.zones[i];
+      if (x >= z.x && x <= z.x + z.w && y >= z.y && y <= z.y + z.h) return z;
+    }
+    return null;
+  }
+
+  bind(interaction, extra = {}) {
+    interaction.add(this, {
+      onHoverMove: (hit) => {
+        const id = this.zoneAt(hit.uv)?.id ?? null;
+        if (id !== this.hoverId) {
+          this.hoverId = id;
+          this.render();
+        }
+      },
+      onHover: (h) => {
+        if (!h && this.hoverId !== null) {
+          this.hoverId = null;
+          this.render();
+        }
+      },
+      onClick: (e) => this.zoneAt(e.hit?.uv)?.onClick?.(e),
+      ...extra,
+    });
+    return this;
+  }
+}
+
+/** Przycisk rysowany w ZonePanel. */
+export function zoneButton(ctx, panel, id, x, y, w, h, label, { onClick, active = false, color = theme.accent, size, iconName, danger = false, muted = false } = {}) {
+  const hov = panel.hoverId === id;
+  card(ctx, x, y, w, h, {
+    r: Math.min(18, h * 0.3),
+    fill: active ? color : hov ? theme.cardHover : muted ? 'rgba(255,255,255,0.03)' : theme.card,
+    stroke: danger ? theme.red : hov || active ? theme.strokeHi : theme.stroke,
+    lw: 3,
+  });
+  const fg = active ? '#0b1220' : danger ? theme.red : muted ? theme.muted : theme.text;
+  const fs = size ?? Math.min(30, h * 0.42);
+  if (iconName && !label) icon(ctx, iconName, x + w / 2, y + h / 2, h * 0.5, fg);
+  else if (iconName) {
+    icon(ctx, iconName, x + h * 0.5, y + h / 2, h * 0.42, fg);
+    text(ctx, label, x + h * 0.9, y + h / 2 + 1, { size: fs, weight: 600, color: fg, maxWidth: w - h * 1.0 });
+  } else text(ctx, label, x + w / 2, y + h / 2 + 1, { size: fs, weight: 600, color: fg, align: 'center', maxWidth: w - 12 });
+  panel.zone(id, x, y, w, h, onClick);
+}
+
+export function avatar(ctx, code, x, y, r, person, { ring = false } = {}) {
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fillStyle = person?.color ?? theme.blue;
+  ctx.fill();
+  if (ring) {
+    ctx.lineWidth = Math.max(3, r * 0.15);
+    ctx.strokeStyle = '#ffffff';
+    ctx.stroke();
+  }
+  text(ctx, code, x, y + 1, { size: r * 0.8, weight: 800, color: '#0b1220', align: 'center' });
 }

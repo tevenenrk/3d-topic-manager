@@ -3,28 +3,39 @@
 Wersja demonstracyjna aplikacji **WebXR** (three.js), w której projekty są obiektami 3D.
 Klikasz projekt → model maszyny „wybucha” (widok rozstrzelony), a z jego środka wylatują kafelki głównych zagadnień:
 
-| Kafelek | Co robi w demo |
+### Wybór projektu – dwa widoki (przełącznik „Chmura / Karuzela” pod spodem)
+- **Chmura punktów** – każdy projekt to świecący punkt z kodem i nazwą (np. `P-2612 Linia transportowa LT-40`). Punkty są pogrupowane w kategorie (Maszyny pakujące, Transport i logistyka, Robotyzacja, Linie montażowe, Modernizacje i serwis) i mają kolory grup. Wycelowanie i spust otwierają z boku kartę z obracającą się miniaturką 3D, opisem, postępem, budżetem i zespołem oraz przyciskiem **Wejdź**.
+- **Karuzela** – projekty na postumentach. **Złap GRIP-em w powietrzu i przesuń rękę w bok**, aby przewijać. Działa też joystick w lewo/prawo, strzałki ◀ ▶ i klawisze strzałek na PC.
+
+### W projekcie (kafelki)
+| Kafelek | Co robi |
 |---|---|
-| **Pliki 3D** | lista plików STEP z folderu projektu + podgląd bryły, którą łapiesz do ręki (GRIP) i obracasz |
-| **Harmonogram** | Gantt jako **stół – widok z góry**. Belki to bryły 3D: przesuwasz je promieniem, jasna końcówka zmienia czas trwania. Zależności koniec→początek są pilnowane, następniki przesuwają się same, ścieżka krytyczna jest zaznaczona na czerwono. Przyciski „Kompaktuj (ASAP)” i „Przywróć”. |
-| **Zadania** | tablica Kanban (Do zrobienia / W trakcie / Zrobione), karty przeciągasz między kolumnami; status od razu zmienia kolor belki w Gantcie |
-| **Animacja 3D** | miniatura maszyny w ruchu – bierzesz ją do ręki, pauza / prędkość / rozstrzelenie |
-| **Dokumentacja** | schemat elektryczny (3 arkusze: zasilanie 400 V, sterowanie 24 V, PLC I/O), można go chwycić, przybliżyć, kartkować |
-| **Asystent AI** | makieta asystenta głosowego: mikrofon (rozpoznawanie mowy przeglądarki, jeśli dostępne) + gotowe pytania; odpowiada i nawiguje po aplikacji |
+| **Pliki 3D** | lista plików STEP + podgląd bryły do ręki (GRIP), **joystick przód/tył = przybliż/oddal** |
+| **Harmonogram** | Gantt jako **tablica pochylona 45°**. Przeciąganie belek, końcówka = czas trwania, zależności i ścieżka krytyczna. **Klik w belkę = okno ustawień zadania**. Przyciski: *Dodaj zadanie*, *Połącz* (klik poprzednika → klik następnika), *Kompaktuj*, *Przywróć plan*, *Ustaw 45°* i **Odblokuj tablicę / Zatwierdź**: po odblokowaniu tablicę chwytasz GRIP-em i ustawiasz w przestrzeni, spust ją obraca, a joystick skaluje; *Zatwierdź* ją blokuje i włącza edycję. |
+| **Zadania** | Kanban + **paleta zespołu**: kliknij osobę (kopiuj), kliknij kartę (wklej) albo przeciągnij ikonkę na kartę. Klik w kartę = okno ustawień zadania. |
+| **Budżet** | pozycje kosztowe (kategoria, nazwa, ilość ±, cena), suma kontra limit, podział na kategorie. Edycja klawiaturą VR, dodawanie i usuwanie pozycji. |
+| **Animacja 3D** | maszyna w ruchu do ręki, joystick = skala |
+| **Dokumentacja** | schemat elektryczny, 3 arkusze, joystick = skala |
+| **Asystent AI** | makieta (reguły). Jak podpiąć prawdziwy Gemini z głosem: [docs/GEMINI.md](docs/GEMINI.md) |
+
+**Okno ustawień zadania** (jak w planerach): nazwa, status, priorytet, start, czas trwania, osoby, postęp, poprzedniki i usuwanie działają. Notatki, lista kontrolna i załączniki to na razie makiety.
+**Klawiatura VR** pojawia się przy edycji tekstu i liczb (w trybie immersyjnym Quest nie pokazuje klawiatury systemowej). Na PC można pisać zwykłą klawiaturą.
 
 Działa też w zwykłej przeglądarce na PC (mysz), więc można rozwijać bez gogli.
 
-![Projekty](docs/screens/01-hub.png)
-![Projekt po kliknięciu](docs/screens/02-project.png)
-![Gantt – widok z góry](docs/screens/03-gantt.png)
+![Chmura projektów](docs/screens/20-cloud.png)
+![Karta projektu w chmurze](docs/screens/02-cloud-info.png)
+![Gantt – tablica 45°](docs/screens/06-gantt.png)
 
 <details><summary>Więcej zrzutów</summary>
 
-![Zadania](docs/screens/03-tasks.png)
-![Pliki 3D](docs/screens/03-files.png)
+![Karuzela](docs/screens/04-carousel.png)
+![Okno ustawień zadania](docs/screens/21-dialog.png)
+![Kanban – przypisywanie osób](docs/screens/11-kanban-token-drag.png)
+![Budżet](docs/screens/13-budget.png)
+![Projekt po kliknięciu](docs/screens/02-project.png)
 ![Animacja](docs/screens/03-anim.png)
 ![Schemat](docs/screens/03-docs.png)
-![Asystent](docs/screens/14-agent.png)
 </details>
 
 ## Uruchomienie
@@ -56,6 +67,8 @@ W goglach otwórz `http://localhost:5173`.
 | wskaż / klik | promień + spust | promień + pinch (kciuk–wskazujący) | LPM |
 | przeciągnij (belka, karta) | trzymaj spust i ruszaj | trzymaj pinch | przeciągnij LPM |
 | chwyć obiekt do ręki | GRIP | zaciśnij dłoń | – (LPM obraca) |
+| przybliż/oddal trzymany obiekt | joystick przód/tył | – | Shift + kółko |
+| przewiń karuzelę | GRIP w powietrzu + ruch ręki, joystick ◀ ▶ | – | strzałki ◀ ▶ |
 | wstecz | B / Y | przycisk „Wróć” | Esc |
 
 Podczas przesuwania belek kontroler daje krótkie wibracje przy każdym „skoku” o dzień i mocniejszą, gdy natrafisz na blokadę zależności.
