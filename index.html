@@ -18,7 +18,8 @@
     .xr button { font: 600 15px system-ui, sans-serif; color: #0b1220; background: var(--accent); border: 0; border-radius: 12px; padding: 12px 18px; cursor: pointer; }
     .xr button.alt { background: #3ecf8e; }
     .xr button:disabled { background: #2a3347; color: var(--muted); cursor: not-allowed; }
-    #loading { position: fixed; inset: 0; display: grid; place-items: center; font-size: 14px; color: var(--muted); }
+    #loading { position: fixed; inset: 0; display: grid; place-items: center; font-size: 14px; color: var(--muted); padding: 16px; text-align: center; }
+    #loading.err { color: #ff8a95; white-space: pre-wrap; font: 13px/1.5 ui-monospace, monospace; }
   </style>
 </head>
 <body>
@@ -33,6 +34,28 @@
       <button id="btn-mr" class="alt" disabled>MR (passthrough) – sprawdzam…</button>
     </div>
   </div>
-  <script type="module" src="/src/main.js"></script>
+  <!-- Pokazuje błąd zamiast wiecznego „Ładowanie…” (np. w przeglądarce gogli) -->
+  <script>
+    function showLoadError(msg) {
+      var el = document.getElementById('loading');
+      if (!el) return;
+      el.className = 'err';
+      el.textContent = 'Nie udało się uruchomić aplikacji:\n' + msg + '\n\nOdśwież stronę. Jeśli błąd się powtarza – prześlij ten komunikat.';
+    }
+    window.addEventListener('error', function (e) { showLoadError((e.message || 'błąd') + (e.filename ? '\n' + e.filename + ':' + e.lineno : '')); });
+    window.addEventListener('unhandledrejection', function (e) { showLoadError(String(e.reason && (e.reason.stack || e.reason.message) || e.reason)); });
+    setTimeout(function () { if (document.getElementById('loading') && !document.getElementById('loading').className) showLoadError('Przekroczony czas ładowania (20 s) – sprawdź połączenie z internetem.'); }, 20000);
+  </script>
+  <!-- Mapa importów: pozwala uruchomić źródła bez budowania (np. GitHub Pages w trybie „Deploy from a branch”).
+       Przy `npm run build` Vite i tak pakuje three.js do jednego pliku. -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+        "three/examples/jsm/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+      }
+    }
+  </script>
+  <script type="module" src="./src/main.js" onerror="showLoadError('Nie udało się pobrać skryptów aplikacji lub biblioteki three.js (CDN). Sprawdź internet.')"></script>
 </body>
 </html>
